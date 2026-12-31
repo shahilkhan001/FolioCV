@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "vercel-build": "node scripts/create-firebase-config.mjs && npm run build && node scripts/copy-vercel-assets.mjs"
+    "vercel-build": "node scripts/create-firebase-config.mjs && npm run build"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
