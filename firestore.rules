@@ -1,0 +1,180 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidSettings(s) {
+      return s is map
+        && s.keys().hasAll(['templateId', 'pageSize', 'density', 'accentColor', 'sectionOrder', 'hiddenSections'])
+        && s.keys().hasOnly(['templateId', 'pageSize', 'density', 'accentColor', 'sectionOrder', 'hiddenSections'])
+        && s.templateId is string
+        && s.templateId in [
+          'classic-ats',
+          'modern-tech',
+          'executive',
+          'academic',
+          'compact',
+          'gov-psu-photo',
+          'latex-swe',
+          'fresher-edu',
+          'two-column',
+          'europass',
+          'finance-tabular'
+        ]
+        && s.pageSize is string
+        && s.pageSize in ['a4', 'letter']
+        && s.density is string
+        && s.density in ['cozy', 'balanced', 'dense']
+        && s.accentColor is string
+        && s.accentColor.size() <= 20
+        && s.sectionOrder is list
+        && s.sectionOrder.size() <= 15
+        && s.hiddenSections is list
+        && s.hiddenSections.size() <= 15;
+    }
+
+    function isValidContent(c) {
+      return c is map
+        && c.keys().hasAll(['basics', 'summary', 'skillGroups', 'experience', 'projects', 'education', 'certificates', 'achievements', 'customSections', 'declaration'])
+        && c.keys().hasOnly(['basics', 'summary', 'skillGroups', 'experience', 'projects', 'education', 'certificates', 'achievements', 'customSections', 'declaration'])
+        && c.basics is map
+        && c.summary is string && c.summary.size() <= 5000
+        && c.skillGroups is list && c.skillGroups.size() <= 20
+        && c.experience is list && c.experience.size() <= 25
+        && c.projects is list && c.projects.size() <= 25
+        && c.education is list && c.education.size() <= 15
+        && c.certificates is list && c.certificates.size() <= 30
+        && c.achievements is list && c.achievements.size() <= 30
+        && c.customSections is list && c.customSections.size() <= 10
+        && c.declaration is map;
+    }
+
+    function isValidResume(data, userId, resumeId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'isMaster', 'settings', 'content', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'targetRole', 'isMaster', 'parentId', 'lastJobDescription', 'settings', 'content', 'updatedAt'])
+        && data.id is string && data.id == resumeId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && (!('targetRole' in data) || (data.targetRole is string && data.targetRole.size() <= 160))
+        && data.isMaster is bool
+        && (!('parentId' in data) || data.parentId == null || (data.parentId is string && data.parentId.size() <= 128))
+        && (!('lastJobDescription' in data) || (data.lastJobDescription is string && data.lastJobDescription.size() <= 25000))
+        && isValidSettings(data.settings)
+        && isValidContent(data.content)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApplication(data, userId, appId) {
+      return data.keys().hasAll(['id', 'ownerId', 'company', 'role', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'company', 'role', 'location', 'status', 'appliedDate', 'jobUrl', 'salary', 'notes', 'linkedResumeId', 'updatedAt'])
+        && data.id is string && data.id == appId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId
+        && data.company is string && data.company.size() >= 1 && data.company.size() <= 140
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 160
+        && (!('location' in data) || (data.location is string && data.location.size() <= 120))
+        && data.status is string && data.status in ['saved', 'applied', 'interviewing', 'offer', 'rejected']
+        && (!('appliedDate' in data) || (data.appliedDate is string && data.appliedDate.size() <= 40))
+        && (!('jobUrl' in data) || (data.jobUrl is string && data.jobUrl.size() <= 600))
+        && (!('salary' in data) || (data.salary is string && data.salary.size() <= 80))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 3000))
+        && (!('linkedResumeId' in data) || (data.linkedResumeId is string && data.linkedResumeId.size() <= 128))
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/resumes/{resumeId} {
+      allow get: if isValidId(userId) && isValidId(resumeId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidId(resumeId)
+        && isOwner(userId)
+        && isValidResume(incoming(), userId, resumeId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidId(resumeId)
+        && isOwner(userId)
+        && isValidResume(incoming(), userId, resumeId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'targetRole',
+          'isMaster',
+          'parentId',
+          'lastJobDescription',
+          'settings',
+          'content',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerified() && isValidId(userId) && isValidId(resumeId) && isOwner(userId);
+    }
+
+    match /users/{userId}/applications/{appId} {
+      allow get: if isValidId(userId) && isValidId(appId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidId(appId)
+        && isOwner(userId)
+        && isValidApplication(incoming(), userId, appId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidId(appId)
+        && isOwner(userId)
+        && isValidApplication(incoming(), userId, appId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'company',
+          'role',
+          'location',
+          'status',
+          'appliedDate',
+          'jobUrl',
+          'salary',
+          'notes',
+          'linkedResumeId',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerified() && isValidId(userId) && isValidId(appId) && isOwner(userId);
+    }
+  }
+}
