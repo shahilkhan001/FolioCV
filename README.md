@@ -1,9 +1,7 @@
 # FolioCV
 
 <p align="center">
-  <a href="https://foliocv-shahil.vercel.app/">
-    <strong>🚀 Live Demo — Try FolioCV</strong>
-  </a>
+  🚀 <a href="https://foliocv-shahil.vercel.app/"><strong>Live Demo — Try FolioCV</strong></a>
 </p>
 
 **A resume-building studio with professional templates, AI-assisted writing, ATS readiness analysis, cover letter generation, and job application tracking.**
