@@ -1,5 +1,11 @@
 # FolioCV
 
+<p align="center">
+  <a href="https://foliocv-shahil.vercel.app/">
+    <strong>🚀 Live Demo — Try FolioCV</strong>
+  </a>
+</p>
+
 **A resume-building studio with professional templates, AI-assisted writing, ATS readiness analysis, cover letter generation, and job application tracking.**
 
 FolioCV helps users create, customise, evaluate, and manage resumes from one workspace. Resume content is maintained separately from presentation, allowing users to switch between 11 templates, adjust page settings, reorder sections, and export polished documents.
@@ -78,36 +84,55 @@ The ATS score is a guidance tool based on FolioCV's checks; it is not a guarante
 | Authentication and cloud data | Firebase Authentication, Cloud Firestore |
 | Icons | lucide-react |
 
-## Project structure
+## Project Structure
 
 ```text
 foliocv/
+├── api/
+│   └── index.ts
 ├── doc/
+│   ├── FIREBASE_SETUP.md
+│   ├── firebase-config.example.json
 │   └── PROJECT_IMPLEMENTATION.md
+├── scripts/
+│   ├── copy-vercel-assets.mjs
+│   └── create-firebase-config.mjs
 ├── src/
 │   ├── components/
-│   │   ├── editor/
-│   │   ├── templates/
-│   │   ├── tools/
-│   │   └── views/
+│   │   └── ErrorBoundary.tsx
 │   ├── data/
+│   │   └── sampleResume.ts
 │   ├── lib/
+│   │   └── firebase.ts
 │   ├── types/
+│   │   └── resume.ts
 │   ├── utils/
+│   │   ├── atsChecker.ts
+│   │   ├── docxExport.ts
+│   │   ├── exportIcons.ts
+│   │   ├── pdfExport.ts
+│   │   └── resumeHelpers.ts
 │   ├── App.tsx
 │   ├── index.css
 │   └── main.tsx
-├── server.ts
-├── firebase-applet-config.json
+├── .env.example
+├── .gitignore
 ├── firestore.rules
 ├── index.html
+├── LICENSE
 ├── package.json
 ├── package-lock.json
+├── README.md
+├── server.ts
 ├── tsconfig.json
+├── vercel.json
+├── vite-env.d.ts
 └── vite.config.ts
 ```
 
-For architecture, data models, API routes, and implementation details, see [PROJECT_IMPLEMENTATION.md](doc/PROJECT_IMPLEMENTATION.md).
+**Note:** `.env` and `firebase-applet-config.json` are intentionally excluded because they contain local configuration and should not be published.
+
+For architecture, data models, API routes, Firebase setup, and implementation details, see [PROJECT_IMPLEMENTATION.md](doc/PROJECT_IMPLEMENTATION.md).
 
 ## Getting started
 
@@ -195,15 +220,20 @@ AI requests are handled by the backend so the Gemini API key is not exposed to t
 
 ## Deployment
 
-FolioCV uses an Express backend for its API and serves the built React application from the same Node.js application. Production hosting must therefore support a Node.js server and the `/api/*` routes; deploying only the static `dist/` directory will not provide the AI features.
+FolioCV is deployed on Vercel using a separate static frontend and serverless Express API.
 
-Configure the hosting provider with:
-- Build command: `npm run build`
-- Start command: `npm run start`
-- Server-side environment variable: `GEMINI_API_KEY`
-- A supported Node.js runtime.
+**Live application:** https://foliocv-shahil.vercel.app/
 
-If the selected platform only supports static hosting or serverless functions, the API must be adapted to that platform's execution model before deployment. Firebase authorised-domain settings must also be updated when the production domain is known.
+### Deployment configuration
+
+- Framework: Vite
+- Frontend build: `npm run vercel-build`
+- Output directory: `dist`
+- Backend: Express serverless function
+- API routes: `/api/*`
+- Environment variables: Firebase configuration and `GEMINI_API_KEY`
+
+The Gemini API key must remain server-side and must never be exposed in frontend code.
 
 ## Contributing
 
