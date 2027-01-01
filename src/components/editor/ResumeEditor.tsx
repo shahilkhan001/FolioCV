@@ -84,7 +84,6 @@ export const ResumeEditor: React.FC<Props> = ({
     });
     setDragSectionKey(null);
     setDragOverSectionKey(null);
-    onNotify('Reordered resume sections.');
   };
 
   const updateContent = (patch: Partial<ResumeProfile['content']>) => {
@@ -238,7 +237,6 @@ export const ResumeEditor: React.FC<Props> = ({
     }
     setPolishingTarget(null);
     setPolishOptions([]);
-    onNotify('Bullet updated.');
   };
 
   const renderHeaderRow = (

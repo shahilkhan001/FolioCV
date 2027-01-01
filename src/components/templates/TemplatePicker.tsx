@@ -20,7 +20,6 @@ import {
 interface Props {
   profile: ResumeProfile;
   onChange: (next: ResumeProfile) => void;
-  onNotify: (msg: string) => void;
 }
 
 const SECTION_LABELS: Record<SectionKey, string> = {
@@ -132,7 +131,7 @@ function MiniWireframe({ id, accent }: { id: TemplateId; accent: string }) {
   );
 }
 
-export const TemplatePicker: React.FC<Props> = ({ profile, onChange, onNotify }) => {
+export const TemplatePicker: React.FC<Props> = ({ profile, onChange }) => {
   const { settings, content } = profile;
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
@@ -168,7 +167,6 @@ export const TemplatePicker: React.FC<Props> = ({ profile, onChange, onNotify })
         },
       },
     });
-    onNotify(`Template switched to ${tpl.name}.`);
   };
 
   const resetSectionOrder = () => {
@@ -182,7 +180,6 @@ export const TemplatePicker: React.FC<Props> = ({ profile, onChange, onNotify })
         sectionOrder: [...activeTpl.defaultSectionOrder],
       },
     });
-    onNotify(`Reset section order to ${activeTpl.name} default.`);
   };
 
   const reorderByIndex = (from: number, to: number) => {
@@ -195,7 +192,6 @@ export const TemplatePicker: React.FC<Props> = ({ profile, onChange, onNotify })
       updatedAt: new Date().toISOString(),
       settings: { ...settings, sectionOrder: nextOrder },
     });
-    onNotify('Section order updated.');
   };
 
   const renderTemplateCard = (tpl: TemplateMeta) => {
@@ -353,7 +349,6 @@ export const TemplatePicker: React.FC<Props> = ({ profile, onChange, onNotify })
                     updatedAt: new Date().toISOString(),
                     settings: { ...settings, pageSize: opt.id },
                   });
-                  onNotify(`Page size set to ${opt.id === 'a4' ? 'A4' : 'US Letter'}.`);
                 }}
                 className={`flex-1 px-2.5 py-1.5 text-xs font-medium rounded whitespace-nowrap transition-all duration-150 cursor-pointer ${
                   settings.pageSize === opt.id
@@ -385,7 +380,6 @@ export const TemplatePicker: React.FC<Props> = ({ profile, onChange, onNotify })
                     updatedAt: new Date().toISOString(),
                     settings: { ...settings, density: opt.id },
                   });
-                  onNotify(`Spacing set to ${opt.label}.`);
                 }}
                 className={`flex-1 px-2 py-1.5 text-xs font-medium rounded whitespace-nowrap transition-all duration-150 cursor-pointer ${
                   settings.density === opt.id
@@ -415,7 +409,6 @@ export const TemplatePicker: React.FC<Props> = ({ profile, onChange, onNotify })
                       updatedAt: new Date().toISOString(),
                       settings: { ...settings, accentColor: swatch.value },
                     });
-                    onNotify(`Accent color set to ${swatch.label.split(' ')[0]}.`);
                   }}
                   className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-all duration-150 cursor-pointer active:scale-[0.98] ${
                     selected

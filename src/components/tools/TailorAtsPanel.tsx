@@ -146,7 +146,6 @@ export const TailorAtsPanel: React.FC<Props> = ({
       });
     }
     setDismissedKeys((prev) => new Set(prev).add(key));
-    onNotify('Applied suggested bullet.');
   };
 
   const scoreTone = (s: number) =>

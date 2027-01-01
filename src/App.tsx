@@ -12,6 +12,7 @@ import {
   FileJson,
   Home,
   LayoutGrid,
+  Loader2,
   LogOut,
   Mail,
   Plus,
@@ -68,6 +69,28 @@ const STORAGE_KEY_PROFILES = 'foliocv.profiles.v1';
 const STORAGE_KEY_ACTIVE = 'foliocv.activeProfileId.v1';
 const STORAGE_KEY_APPS = 'foliocv.applications.v1';
 const STORAGE_KEY_COVER = 'foliocv.coverLetter.v1';
+
+const VALID_VIEWS: AppView[] = ['home', 'studio', 'templates', 'cover-letter', 'tracker'];
+const VALID_PANES: StudioPane[] = ['editor', 'templates', 'tailor', 'import'];
+
+function parseRouteFromHash(): { view: AppView; pane: StudioPane } {
+  try {
+    const raw = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase();
+    if (!raw) return { view: 'home', pane: 'editor' };
+    const [viewPart, panePart] = raw.split('/');
+    const view = VALID_VIEWS.includes(viewPart as AppView) ? (viewPart as AppView) : 'home';
+    const pane = VALID_PANES.includes(panePart as StudioPane)
+      ? (panePart as StudioPane)
+      : 'editor';
+    return { view, pane };
+  } catch {
+    return { view: 'home', pane: 'editor' };
+  }
+}
+
+function buildHashForRoute(view: AppView, pane: StudioPane): string {
+  return view === 'studio' ? `#studio/${pane}` : `#${view}`;
+}
 
 interface ToastState {
   id: number;
@@ -159,10 +182,12 @@ export default function App() {
     loadInitialCoverLetter(activeProfile?.id || '')
   );
 
-  const [appView, setAppView] = useState<AppView>('home');
-  const [pane, setPane] = useState<StudioPane>('editor');
+  const initialRoute = useMemo(() => parseRouteFromHash(), []);
+  const [appView, setAppView] = useState<AppView>(initialRoute.view);
+  const [pane, setPane] = useState<StudioPane>(initialRoute.pane);
   const [expandedSection, setExpandedSection] = useState<SectionKey | 'basics' | null>('basics');
   const [mobileView, setMobileView] = useState<'edit' | 'preview'>('edit');
+  const isFirstHashSyncRef = useRef(true);
 
   // Undo / Redo history for active profile
   const [past, setPast] = useState<ResumeProfile[]>([]);
@@ -185,9 +210,9 @@ export default function App() {
   // Firebase Auth & Sync state
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [syncError, setSyncError] = useState('');
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const saveTimerRef = useRef<number | null>(null);
+  const saveErrorNotifiedRef = useRef(false);
 
   const [docxBusy, setDocxBusy] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -229,15 +254,51 @@ export default function App() {
     }
   }, [coverDraft]);
 
+  // Keep URL hash in sync so refreshing stays on the current page & Studio tab
+  useEffect(() => {
+    const nextHash = buildHashForRoute(appView, pane);
+    if (isFirstHashSyncRef.current) {
+      isFirstHashSyncRef.current = false;
+      if (window.location.hash && window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      } else if (!window.location.hash && appView !== 'home') {
+        window.history.replaceState(null, '', nextHash);
+      }
+      return;
+    }
+    if (window.location.hash !== nextHash) {
+      if (appView === 'home' && !window.location.hash) return;
+      window.location.hash = nextHash;
+    }
+  }, [appView, pane]);
+
+  // Support browser back/forward navigation across views and Studio tabs
+  useEffect(() => {
+    const onHashChange = () => {
+      const { view, pane: nextPane } = parseRouteFromHash();
+      setAppView(view);
+      setPane(nextPane);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const markCloudSaveError = useCallback(() => {
+    setSaveStatus('error');
+    if (!saveErrorNotifiedRef.current) {
+      saveErrorNotifiedRef.current = true;
+      notify('Cloud save failed. Your edits are still saved locally.');
+    }
+  }, [notify]);
+
   // Firebase Auth & initial cloud hydration
   useEffect(() => {
     testConnection();
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
-      setSyncError('');
       if (nextUser) {
-        setSyncing(true);
+        setSaveStatus('saving');
         try {
           const [cloudProfiles, cloudApps] = await Promise.all([
             loadResumesFromCloud(nextUser.uid),
@@ -260,35 +321,36 @@ export default function App() {
               return [...cloudApps, ...localOnly];
             });
           }
+          saveErrorNotifiedRef.current = false;
+          setSaveStatus('saved');
           notify('Signed in with Google. Cloud sync is active.');
         } catch {
-          setSyncError('Cloud sync unavailable.');
-        } finally {
-          setSyncing(false);
+          markCloudSaveError();
         }
+      } else {
+        saveErrorNotifiedRef.current = false;
+        setSaveStatus('idle');
       }
     });
     return unsub;
-  }, [notify]);
+  }, [notify, markCloudSaveError]);
 
   const scheduleCloudSave = useCallback(
     (profileToSave: ResumeProfile) => {
       if (!authReady || !user) return;
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      setSaveStatus('saving');
       saveTimerRef.current = window.setTimeout(async () => {
-        setSyncing(true);
-        setSyncError('');
         try {
           await saveResumeToCloud(user.uid, profileToSave);
-          notify('Changes saved to cloud.');
+          saveErrorNotifiedRef.current = false;
+          setSaveStatus('saved');
         } catch {
-          setSyncError('Cloud save paused.');
-        } finally {
-          setSyncing(false);
+          markCloudSaveError();
         }
       }, 1500);
     },
-    [authReady, user, notify]
+    [authReady, user, markCloudSaveError]
   );
 
   // Fit scale observer
@@ -351,7 +413,6 @@ export default function App() {
     setFuture((prev) => [activeProfile, ...prev.slice(0, 24)]);
     setProfiles((prev) => prev.map((p) => (p.id === activeProfile.id ? previous : p)));
     scheduleCloudSave(previous);
-    notify('Undid last change.');
   };
 
   const handleRedo = () => {
@@ -361,7 +422,6 @@ export default function App() {
     setPast((prev) => [...prev.slice(-24), activeProfile]);
     setProfiles((prev) => prev.map((p) => (p.id === activeProfile.id ? next : p)));
     scheduleCloudSave(next);
-    notify('Redid change.');
   };
 
   const handleClearStartBlank = () => {
@@ -501,10 +561,13 @@ export default function App() {
     setExpandedSection('basics');
 
     if (user) {
+      setSaveStatus('saving');
       try {
         await deleteResumeFromCloud(user.uid, snapshot.id);
+        saveErrorNotifiedRef.current = false;
+        setSaveStatus('saved');
       } catch {
-        // surfaced via error handler
+        markCloudSaveError();
       }
     }
 
@@ -542,10 +605,13 @@ export default function App() {
     setPast([]);
     setFuture([]);
     if (user && target) {
+      setSaveStatus('saving');
       try {
         await deleteResumeFromCloud(user.uid, target.id);
+        saveErrorNotifiedRef.current = false;
+        setSaveStatus('saved');
       } catch {
-        // surfaced via error handler
+        markCloudSaveError();
       }
     }
     notify(`Deleted "${target?.name || 'profile'}".`);
@@ -657,14 +723,12 @@ export default function App() {
     });
     setAppView('studio');
     setPane('editor');
-    notify(`Template switched to ${tpl.name}.`);
   };
 
   // Direct vector PDF download (1:1 canvas scale, selectable text, vector icons, clickable links, zero watermarks)
   const handleDownloadPdf = (targetProfile?: ResumeProfile) => {
     const p = targetProfile || activeProfile;
     if (!p) return;
-    notify('Preparing PDF...');
     window.setTimeout(() => {
       try {
         exportResumeToPdf(p);
@@ -706,7 +770,6 @@ export default function App() {
     document.title =
       (activeProfile.content.basics.fullName || 'Resume').replace(/[^a-zA-Z0-9 _-]+/g, '').trim() ||
       'Resume';
-    notify('Opening print dialog...');
     try {
       window.print();
     } catch {
@@ -722,7 +785,6 @@ export default function App() {
   const handleExportDocx = async () => {
     if (!activeProfile) return;
     setDocxBusy(true);
-    notify('Preparing DOCX...');
     try {
       await exportResumeToDocx(activeProfile);
       notify('DOCX document downloaded.');
@@ -741,10 +803,13 @@ export default function App() {
       return exists ? prev.map((x) => (x.id === app.id ? app : x)) : [app, ...prev];
     });
     if (user) {
+      setSaveStatus('saving');
       try {
         await saveApplicationToCloud(user.uid, app);
+        saveErrorNotifiedRef.current = false;
+        setSaveStatus('saved');
       } catch {
-        setSyncError('Tracker sync paused.');
+        markCloudSaveError();
       }
     }
     notify(`Saved application for ${app.company}.`);
@@ -753,10 +818,13 @@ export default function App() {
   const handleDeleteApplication = async (id: string) => {
     setApplications((prev) => prev.filter((x) => x.id !== id));
     if (user) {
+      setSaveStatus('saving');
       try {
         await deleteApplicationFromCloud(user.uid, id);
+        saveErrorNotifiedRef.current = false;
+        setSaveStatus('saved');
       } catch {
-        // surfaced via error handler
+        markCloudSaveError();
       }
     }
     notify('Deleted application entry.');
@@ -765,8 +833,32 @@ export default function App() {
   const handleSignIn = async () => {
     try {
       await signInWithGoogle();
-    } catch {
-      notify('Sign-in popup closed or cancelled.');
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
+      console.error('Google sign-in failed:', code || err);
+      if (code === 'auth/unauthorized-domain') {
+        notify('This domain is not authorized in Firebase Auth. Add it under Authorized Domains.');
+      } else if (code === 'auth/popup-blocked') {
+        notify('Sign-in popup was blocked by your browser. Allow popups and try again.');
+      } else if (code === 'auth/operation-not-allowed') {
+        notify('Google sign-in is not enabled in your Firebase project.');
+      } else if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
+        notify('Sign-in popup closed or cancelled.');
+      } else if (code === 'auth/network-request-failed') {
+        notify('Network error while connecting to Google sign-in.');
+      } else {
+        notify(
+          code
+            ? `Google sign-in failed (${code}).`
+            : 'Google sign-in failed. Please try again.'
+        );
+      }
     }
   };
 
@@ -933,11 +1025,9 @@ export default function App() {
                 aria-label="Select resume profile"
                 value={activeProfile?.id || ''}
                 onChange={(e) => {
-                  const chosen = profiles.find((p) => p.id === e.target.value);
                   setActiveId(e.target.value);
                   setPast([]);
                   setFuture([]);
-                  if (chosen) notify(`Switched to "${chosen.name}".`);
                 }}
                 className="max-w-[165px] sm:max-w-[200px] min-h-[36px] truncate rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-900 hover:border-slate-300 hover:bg-white focus:border-[#1D4ED8] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 transition-all duration-150 cursor-pointer"
               >
@@ -1090,13 +1180,36 @@ export default function App() {
 
               {user ? (
                 <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
-                  <span className="hidden lg:inline-flex items-center gap-1 text-xs text-slate-500 whitespace-nowrap">
-                    {syncError ? (
-                      <CloudOff className="w-3.5 h-3.5 text-amber-600" />
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    title={
+                      saveStatus === 'error'
+                        ? 'Cloud save failed. Your edits are saved locally and will retry on your next change.'
+                        : saveStatus === 'saving'
+                          ? 'Saving changes to the cloud…'
+                          : 'All changes are saved to the cloud'
+                    }
+                    className={`items-center gap-1 text-xs whitespace-nowrap ${
+                      saveStatus === 'error'
+                        ? 'inline-flex text-red-600 font-medium'
+                        : 'hidden sm:inline-flex text-slate-500'
+                    }`}
+                  >
+                    {saveStatus === 'saving' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400 shrink-0" />
+                    ) : saveStatus === 'error' ? (
+                      <CloudOff className="w-3.5 h-3.5 text-red-600 shrink-0" />
                     ) : (
-                      <Cloud className="w-3.5 h-3.5 text-emerald-600" />
+                      <Cloud className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     )}
-                    {syncing ? 'Saving...' : syncError || 'Synced'}
+                    <span>
+                      {saveStatus === 'saving'
+                        ? 'Saving…'
+                        : saveStatus === 'error'
+                          ? 'Cloud save failed'
+                          : 'Saved to cloud'}
+                    </span>
                   </span>
                   <button
                     type="button"
@@ -1204,7 +1317,6 @@ export default function App() {
                   <TemplatePicker
                     profile={activeProfile}
                     onChange={(next) => updateActiveProfile(next)}
-                    onNotify={(m) => notify(m)}
                   />
                 )}
                 {activeProfile && pane === 'tailor' && (
