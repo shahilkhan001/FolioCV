@@ -10,14 +10,17 @@ import { z } from 'zod';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const GEMINI_MODEL = 'gemini-helium'; 
+const GEMINI_MODEL = 'gemini-helium';
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new Error('The AI service is not configured on this server.');
   }
-  return new GoogleGenAI({ apiKey });
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
 }
 
 function extractGeminiError(err: unknown): { status: number; message: string } {
@@ -214,6 +217,7 @@ app.post('/api/parse', async (req, res) => {
         model: GEMINI_MODEL,
         system_instruction: systemInstruction,
         input: `Parse the following resume text into the JSON schema:\n\n${rawText.slice(0, 60000)}`,
+        generation_config: { thinking_level: 'low' },
         store: false,
         response_format: {
           type: 'text',
@@ -259,6 +263,7 @@ app.post('/api/parse', async (req, res) => {
               text: 'Extract every section, bullet point, link, CGPA/percentage, skill group, certificate, achievement, and personal detail (if present) from this resume PDF into the JSON schema.',
             },
           ],
+          generation_config: { thinking_level: 'low' },
           store: false,
           response_format: {
             type: 'text',
@@ -279,6 +284,7 @@ app.post('/api/parse', async (req, res) => {
           model: GEMINI_MODEL,
           system_instruction: systemInstruction,
           input: `Parse the following resume text extracted from ${fileName} into the JSON schema:\n\n${textContent.slice(0, 60000)}`,
+          generation_config: { thinking_level: 'low' },
           store: false,
           response_format: {
             type: 'text',
@@ -292,6 +298,7 @@ app.post('/api/parse', async (req, res) => {
           model: GEMINI_MODEL,
           system_instruction: systemInstruction,
           input: `Parse the following plain-text resume into the JSON schema:\n\n${textContent.slice(0, 60000)}`,
+          generation_config: { thinking_level: 'low' },
           store: false,
           response_format: {
             type: 'text',
@@ -309,6 +316,7 @@ app.post('/api/parse', async (req, res) => {
             model: GEMINI_MODEL,
             system_instruction: systemInstruction,
             input: `Parse the following legacy .doc resume text into the JSON schema:\n\n${asText.slice(0, 60000)}`,
+            generation_config: { thinking_level: 'low' },
             store: false,
             response_format: {
               type: 'text',
@@ -404,6 +412,7 @@ app.post('/api/tailor', async (req, res) => {
       system_instruction:
         'You are a candid technical recruiter and ATS specialist. Compare the candidate resume strictly against the job description. Compute a realistic integer matchScore (0-100). Extract genuine matched and missing technical/domain keywords (max 14 each). Rewrite headline and summary concisely (max 2 sentences). Provide up to 6 targeted bulletSuggestions referencing exact itemId and 0-based bulletIndex from the resume. NEVER invent false experience, employers, tools the candidate did not use, or fabricated metrics. Only sharpen phrasing and highlight truthful alignment.',
       input: `Target Role: ${targetRole || 'Not specified'}\n\nJOB DESCRIPTION:\n${jobDescription}\n\nCANDIDATE RESUME (JSON):\n${JSON.stringify(resume).slice(0, 45000)}`,
+      generation_config: { thinking_level: 'low' },
       store: false,
       response_format: {
         type: 'text',
@@ -466,6 +475,7 @@ app.post('/api/polish', async (req, res) => {
       system_instruction:
         'You rewrite a single resume bullet point into exactly 3 strong, ATS-friendly variations: "Impact-Focused", "Concise", and "Technical". Start each with a strong past-tense action verb. Keep each under 26 words. NEVER fabricate metrics, percentages, or user counts not already present in the original line—if a metric would help, leave a clear phrasing without inventing fake numbers.',
       input: `Section: ${sectionType}\nRole/Project Context: ${roleContext || 'General Software/Tech'}\nOriginal Bullet: ${bullet}`,
+      generation_config: { thinking_level: 'minimal' },
       store: false,
       response_format: {
         type: 'text',
@@ -532,6 +542,7 @@ app.post('/api/cover-letter', async (req, res) => {
       model: GEMINI_MODEL,
       system_instruction: `You draft tailored, recruiter-ready cover letters grounded strictly in the candidate's real resume JSON. ${toneInstruction} The user may paste plain-language instructions directly alongside the Job Description (for example: "keep it concise", "under 150 words", "highlight my React project", "mention I can join immediately"). Follow any such user instructions first (including length or paragraph count overrides); otherwise default to 3 to 4 tight paragraphs (total 220–320 words). NEVER invent employers, degrees, metrics, or technologies not present in the resume or explicitly supplied by the user. Avoid generic filler like "I am writing to express my keen interest in the role." For the "signOff" field, return ONLY the closing phrase (e.g., "Sincerely," or "Warm regards,") WITHOUT including the candidate's name.`,
       input: `Company: ${company || 'Hiring Company'}\nRole: ${role || 'Target Role'}\nRecipient: ${recipient || 'Hiring Manager'}\n\nJOB DESCRIPTION:\n${jobDescription}\n\nCANDIDATE RESUME (JSON):\n${JSON.stringify(resume).slice(0, 40000)}`,
+      generation_config: { thinking_level: 'low' },
       store: false,
       response_format: {
         type: 'text',
@@ -583,11 +594,16 @@ async function startServer() {
   });
 }
 
-export default app;
+const isDirectRun =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === path.resolve(__filename) &&
+  !process.env.VERCEL;
 
-if (process.env.VERCEL !== '1') {
+if (isDirectRun) {
   startServer().catch((err) => {
     console.error('Failed to start server:', err);
     process.exit(1);
   });
 }
+
+export default app;

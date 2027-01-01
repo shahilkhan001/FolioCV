@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -16,6 +16,67 @@ import {
 } from '../../types/resume';
 import { evaluateAts } from '../../utils/atsChecker';
 
+const STORAGE_KEY_SUBTAB = 'foliocv.tailorSubTab.v1';
+const STORAGE_KEY_TAILOR_STATE = 'foliocv.tailorState.v1';
+
+interface SavedTailorEntry {
+  jobDescription: string;
+  targetRole: string;
+  analysis: TailorAnalysis | null;
+  dismissedKeys: string[];
+}
+
+function loadSubTab(): 'ats' | 'tailor' {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_SUBTAB);
+    if (saved === 'ats' || saved === 'tailor') return saved;
+  } catch {
+    // ignore
+  }
+  return 'ats';
+}
+
+function loadAllTailorStates(): Record<string, SavedTailorEntry> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_TAILOR_STATE);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+function saveTailorEntry(profileId: string, entry: SavedTailorEntry) {
+  try {
+    const all = loadAllTailorStates();
+    all[profileId] = entry;
+    localStorage.setItem(STORAGE_KEY_TAILOR_STATE, JSON.stringify(all));
+  } catch {
+    // quota safeguard
+  }
+}
+
+function readTailorEntry(profile: ResumeProfile): SavedTailorEntry {
+  const saved = loadAllTailorStates()[profile.id];
+  if (saved) {
+    return {
+      jobDescription: typeof saved.jobDescription === 'string' ? saved.jobDescription : profile.lastJobDescription || '',
+      targetRole: typeof saved.targetRole === 'string' ? saved.targetRole : profile.targetRole || '',
+      analysis: saved.analysis || null,
+      dismissedKeys: Array.isArray(saved.dismissedKeys) ? saved.dismissedKeys : [],
+    };
+  }
+  return {
+    jobDescription: profile.lastJobDescription || '',
+    targetRole: profile.targetRole || '',
+    analysis: null,
+    dismissedKeys: [],
+  };
+}
+
 interface Props {
   profile: ResumeProfile;
   onChange: (next: ResumeProfile) => void;
@@ -29,13 +90,49 @@ export const TailorAtsPanel: React.FC<Props> = ({
   onJumpToSection,
   onNotify,
 }) => {
-  const [subTab, setSubTab] = useState<'ats' | 'tailor'>('ats');
-  const [jobDescription, setJobDescription] = useState(profile.lastJobDescription || '');
-  const [targetRole, setTargetRole] = useState(profile.targetRole || '');
+  const [subTab, setSubTab] = useState<'ats' | 'tailor'>(loadSubTab);
+  const initialEntry = readTailorEntry(profile);
+  const [jobDescription, setJobDescription] = useState(initialEntry.jobDescription);
+  const [targetRole, setTargetRole] = useState(initialEntry.targetRole);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [analysis, setAnalysis] = useState<TailorAnalysis | null>(null);
-  const [dismissedKeys, setDismissedKeys] = useState<Set<string>>(new Set());
+  const [analysis, setAnalysis] = useState<TailorAnalysis | null>(initialEntry.analysis);
+  const [dismissedKeys, setDismissedKeys] = useState<Set<string>>(
+    () => new Set(initialEntry.dismissedKeys)
+  );
+  const [loadedProfileId, setLoadedProfileId] = useState(profile.id);
+
+  // Sync sub-tab across refreshes and Studio pane switches
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_SUBTAB, subTab);
+    } catch {
+      // ignore
+    }
+  }, [subTab]);
+
+  // Reload saved tailoring state when switching between resume profiles
+  useEffect(() => {
+    if (profile.id === loadedProfileId) return;
+    const nextEntry = readTailorEntry(profile);
+    setJobDescription(nextEntry.jobDescription);
+    setTargetRole(nextEntry.targetRole);
+    setAnalysis(nextEntry.analysis);
+    setDismissedKeys(new Set(nextEntry.dismissedKeys));
+    setError('');
+    setLoadedProfileId(profile.id);
+  }, [profile, loadedProfileId]);
+
+  // Persist current profile's JD draft, role, latest AI result, and dismissed suggestions
+  useEffect(() => {
+    if (profile.id !== loadedProfileId) return;
+    saveTailorEntry(profile.id, {
+      jobDescription,
+      targetRole,
+      analysis,
+      dismissedKeys: Array.from(dismissedKeys),
+    });
+  }, [profile.id, loadedProfileId, jobDescription, targetRole, analysis, dismissedKeys]);
 
   const atsReport = useMemo(() => evaluateAts(profile), [profile]);
 
@@ -294,15 +391,27 @@ export const TailorAtsPanel: React.FC<Props> = ({
           {analysis && (
             <div className="pt-3 border-t border-slate-200 space-y-4">
               <div className="space-y-2">
-                <div className="flex items-baseline justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-700">JD Keyword Match</span>
-                  <span
-                    className={`text-2xl font-bold font-mono tabular-nums ${scoreTone(
-                      analysis.matchScore
-                    )}`}
-                  >
-                    {analysis.matchScore}%
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAnalysis(null);
+                        setDismissedKeys(new Set());
+                      }}
+                      className="text-[11px] text-slate-400 hover:text-slate-700"
+                    >
+                      Clear result
+                    </button>
+                    <span
+                      className={`text-2xl font-bold font-mono tabular-nums ${scoreTone(
+                        analysis.matchScore
+                      )}`}
+                    >
+                      {analysis.matchScore}%
+                    </span>
+                  </div>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
                   <div

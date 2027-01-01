@@ -1,9 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Copy, Download, FileDown, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { CoverLetterDraft, CoverLetterTone, ResumeProfile } from '../../types/resume';
 import { exportCoverLetterToDocx } from '../../utils/docxExport';
 import { exportCoverLetterToPdf } from '../../utils/pdfExport';
 import { cleanCoverLetterSignOff } from '../../utils/resumeHelpers';
+
+const STORAGE_KEY_COVER_MOBILE_MODE = 'foliocv.coverMobileMode.v1';
 
 interface Props {
   profiles: ResumeProfile[];
@@ -23,7 +25,23 @@ export const CoverLetterView: React.FC<Props> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [docxBusy, setDocxBusy] = useState(false);
-  const [mobileMode, setMobileMode] = useState<'write' | 'preview'>('write');
+  const [mobileMode, setMobileMode] = useState<'write' | 'preview'>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_COVER_MOBILE_MODE);
+      if (saved === 'write' || saved === 'preview') return saved;
+    } catch {
+      // ignore
+    }
+    return 'write';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_COVER_MOBILE_MODE, mobileMode);
+    } catch {
+      // ignore
+    }
+  }, [mobileMode]);
 
   const selectedProfile = useMemo(
     () => profiles.find((p) => p.id === draft.resumeId) || activeProfile,

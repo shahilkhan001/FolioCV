@@ -69,6 +69,8 @@ const STORAGE_KEY_PROFILES = 'foliocv.profiles.v1';
 const STORAGE_KEY_ACTIVE = 'foliocv.activeProfileId.v1';
 const STORAGE_KEY_APPS = 'foliocv.applications.v1';
 const STORAGE_KEY_COVER = 'foliocv.coverLetter.v1';
+const STORAGE_KEY_EXPANDED_SECTION = 'foliocv.expandedSection.v1';
+const STORAGE_KEY_MOBILE_VIEW = 'foliocv.mobileView.v1';
 
 const VALID_VIEWS: AppView[] = ['home', 'studio', 'templates', 'cover-letter', 'tracker'];
 const VALID_PANES: StudioPane[] = ['editor', 'templates', 'tailor', 'import'];
@@ -185,8 +187,25 @@ export default function App() {
   const initialRoute = useMemo(() => parseRouteFromHash(), []);
   const [appView, setAppView] = useState<AppView>(initialRoute.view);
   const [pane, setPane] = useState<StudioPane>(initialRoute.pane);
-  const [expandedSection, setExpandedSection] = useState<SectionKey | 'basics' | null>('basics');
-  const [mobileView, setMobileView] = useState<'edit' | 'preview'>('edit');
+  const [expandedSection, setExpandedSection] = useState<SectionKey | 'basics' | null>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_EXPANDED_SECTION);
+      if (saved === '__none__') return null;
+      if (saved) return saved as SectionKey | 'basics';
+    } catch {
+      // ignore
+    }
+    return 'basics';
+  });
+  const [mobileView, setMobileView] = useState<'edit' | 'preview'>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_MOBILE_VIEW);
+      if (saved === 'edit' || saved === 'preview') return saved;
+    } catch {
+      // ignore
+    }
+    return 'edit';
+  });
   const isFirstHashSyncRef = useRef(true);
 
   // Undo / Redo history for active profile
@@ -253,6 +272,25 @@ export default function App() {
       // ignore
     }
   }, [coverDraft]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY_EXPANDED_SECTION,
+        expandedSection === null ? '__none__' : expandedSection
+      );
+    } catch {
+      // ignore
+    }
+  }, [expandedSection]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_MOBILE_VIEW, mobileView);
+    } catch {
+      // ignore
+    }
+  }, [mobileView]);
 
   // Keep URL hash in sync so refreshing stays on the current page & Studio tab
   useEffect(() => {

@@ -1,7 +1,32 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { FileText, Loader2, RotateCcw, Upload, CheckCircle2, FileJson } from 'lucide-react';
 import { ResumeProfile } from '../../types/resume';
 import { buildProfileFromParsed, isValidProfileObject } from '../../utils/resumeHelpers';
+
+const STORAGE_KEY_IMPORT_DRAFT = 'foliocv.importDraft.v1';
+
+interface ImportDraft {
+  rawText: string;
+  previewProfile: ResumeProfile | null;
+}
+
+function loadImportDraft(): ImportDraft {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_IMPORT_DRAFT);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        rawText: typeof parsed?.rawText === 'string' ? parsed.rawText : '',
+        previewProfile: isValidProfileObject(parsed?.previewProfile)
+          ? parsed.previewProfile
+          : null,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { rawText: '', previewProfile: null };
+}
 
 interface Props {
   activeProfile: ResumeProfile;
@@ -21,11 +46,37 @@ export const ImportPanel: React.FC<Props> = ({
   const fileRef = useRef<HTMLInputElement>(null);
   const jsonRef = useRef<HTMLInputElement>(null);
 
-  const [rawText, setRawText] = useState('');
+  const initialDraft = loadImportDraft();
+  const [rawText, setRawText] = useState(initialDraft.rawText);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [previewProfile, setPreviewProfile] = useState<ResumeProfile | null>(null);
+  const [previewProfile, setPreviewProfile] = useState<ResumeProfile | null>(
+    initialDraft.previewProfile
+  );
   const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    try {
+      const lightPreview = previewProfile
+        ? {
+            ...previewProfile,
+            content: {
+              ...previewProfile.content,
+              basics: {
+                ...previewProfile.content.basics,
+                photoUrl: '',
+              },
+            },
+          }
+        : null;
+      localStorage.setItem(
+        STORAGE_KEY_IMPORT_DRAFT,
+        JSON.stringify({ rawText, previewProfile: lightPreview })
+      );
+    } catch {
+      // quota safeguard
+    }
+  }, [rawText, previewProfile]);
 
   const processFile = async (file: File) => {
     if (file.size > 8 * 1024 * 1024) {
@@ -237,7 +288,21 @@ export const ImportPanel: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => {
-                onImportProfile(previewProfile, 'new');
+                onImportProfile(
+                  {
+                    ...previewProfile,
+                    content: {
+                      ...previewProfile.content,
+                      basics: {
+                        ...previewProfile.content.basics,
+                        photoUrl:
+                          previewProfile.content.basics.photoUrl ||
+                          activeProfile.content.basics.photoUrl,
+                      },
+                    },
+                  },
+                  'new'
+                );
                 setPreviewProfile(null);
               }}
               className="flex-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-md hover:bg-blue-700"
@@ -247,7 +312,21 @@ export const ImportPanel: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => {
-                onImportProfile(previewProfile, 'replace');
+                onImportProfile(
+                  {
+                    ...previewProfile,
+                    content: {
+                      ...previewProfile.content,
+                      basics: {
+                        ...previewProfile.content.basics,
+                        photoUrl:
+                          previewProfile.content.basics.photoUrl ||
+                          activeProfile.content.basics.photoUrl,
+                      },
+                    },
+                  },
+                  'replace'
+                );
                 setPreviewProfile(null);
               }}
               className="flex-1 px-3 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
